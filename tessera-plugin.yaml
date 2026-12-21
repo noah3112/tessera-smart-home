@@ -1,0 +1,48 @@
+id: smart_home_panel
+version: 0.1.0
+api: "0.26"
+icon: lightbulb
+maintainer: noah3112
+license: MIT
+stage: beta
+topics: [home]
+requires:
+  esphome: 2026.6.2
+boards: any
+flash_kb: 36
+permissions:
+  home_assistant_actions: [light.turn_on, light.turn_off, switch.turn_on, switch.turn_off]
+tiles:
+  - id: lighting
+    name: lighting
+    icon: lightbulb
+    sizes: { min: 1x1, max: 3x3 }
+    memory: 3800
+    example: example
+    options:
+      - { id: light1, kind: entity, domains: [light, switch], label: light1 }
+      - { id: name1, kind: text, label: name1, group: labels }
+      - { id: light2, kind: entity, domains: [light, switch], label: light2 }
+      - { id: name2, kind: text, label: name2, group: labels }
+      - { id: light3, kind: entity, domains: [light, switch], label: light3 }
+      - { id: name3, kind: text, label: name3, group: labels }
+      - { id: light4, kind: entity, domains: [light, switch], label: light4 }
+      - { id: name4, kind: text, label: name4, group: labels }
+      - { id: light5, kind: entity, domains: [light, switch], label: light5 }
+      - { id: name5, kind: text, label: name5, group: labels }
+      - { id: light6, kind: entity, domains: [light, switch], label: light6 }
+      - { id: name6, kind: text, label: name6, group: labels }
+      - { id: light7, kind: entity, domains: [light, switch], label: light7 }
+      - { id: name7, kind: text, label: name7, group: labels }
+      - { id: light8, kind: entity, domains: [light, switch], label: light8 }
+      - { id: name8, kind: text, label: name8, group: labels }
+      - { id: light9, kind: entity, domains: [light, switch], label: light9 }
+      - { id: name9, kind: text, label: name9, group: labels }
+      - { id: light10, kind: entity, domains: [light, switch], label: light10 }
+      - { id: name10, kind: text, label: name10, group: labels }
+      - { id: light11, kind: entity, domains: [light, switch], label: light11 }
+      - { id: name11, kind: text, label: name11, group: labels }
+      - { id: light12, kind: entity, domains: [light, switch], label: light12 }
+      - { id: name12, kind: text, label: name12, group: labels }
+cards:
+  - { id: lights, name: lighting, wide: true }

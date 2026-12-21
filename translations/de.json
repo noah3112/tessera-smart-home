@@ -1,0 +1,51 @@
+{
+  "_meta": {
+    "name": "Deutsch"
+  },
+  "app": {
+    "name": "Smart Home Panel",
+    "summary": "Beleuchtung nach Etage oder Raum steuern.",
+    "lighting": "Beleuchtung",
+    "example": "3 von 8 an",
+    "labels": "Eigene Anzeigenamen (optional)",
+    "light1": "Leuchte / Schalter 1",
+    "name1": "Anzeigename 1",
+    "light2": "Leuchte / Schalter 2",
+    "name2": "Anzeigename 2",
+    "light3": "Leuchte / Schalter 3",
+    "name3": "Anzeigename 3",
+    "light4": "Leuchte / Schalter 4",
+    "name4": "Anzeigename 4",
+    "light5": "Leuchte / Schalter 5",
+    "name5": "Anzeigename 5",
+    "light6": "Leuchte / Schalter 6",
+    "name6": "Anzeigename 6",
+    "light7": "Leuchte / Schalter 7",
+    "name7": "Anzeigename 7",
+    "light8": "Leuchte / Schalter 8",
+    "name8": "Anzeigename 8",
+    "light9": "Leuchte / Schalter 9",
+    "name9": "Anzeigename 9",
+    "light10": "Leuchte / Schalter 10",
+    "name10": "Anzeigename 10",
+    "light11": "Leuchte / Schalter 11",
+    "name11": "Anzeigename 11",
+    "light12": "Leuchte / Schalter 12",
+    "name12": "Anzeigename 12"
+  },
+  "screen": {
+    "lighting": "Beleuchtung",
+    "select": "Entitäten wählen",
+    "on": "AN",
+    "off": "AUS",
+    "unknown": "Nicht verfügbar",
+    "waiting": "Warte auf HA",
+    "failed": "Nicht gesendet",
+    "timeout": "Keine Rückmeldung",
+    "active": "an",
+    "missing": "unbekannt",
+    "prev": "Zurück",
+    "next": "Weiter",
+    "page": "Seite"
+  }
+}

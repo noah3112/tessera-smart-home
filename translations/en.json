@@ -1,0 +1,51 @@
+{
+  "_meta": {
+    "name": "English"
+  },
+  "app": {
+    "name": "Smart Home Panel",
+    "summary": "Control lights by floor or room.",
+    "lighting": "Lighting",
+    "example": "3 of 8 on",
+    "labels": "Custom labels (optional)",
+    "light1": "Light / switch 1",
+    "name1": "Label 1",
+    "light2": "Light / switch 2",
+    "name2": "Label 2",
+    "light3": "Light / switch 3",
+    "name3": "Label 3",
+    "light4": "Light / switch 4",
+    "name4": "Label 4",
+    "light5": "Light / switch 5",
+    "name5": "Label 5",
+    "light6": "Light / switch 6",
+    "name6": "Label 6",
+    "light7": "Light / switch 7",
+    "name7": "Label 7",
+    "light8": "Light / switch 8",
+    "name8": "Label 8",
+    "light9": "Light / switch 9",
+    "name9": "Label 9",
+    "light10": "Light / switch 10",
+    "name10": "Label 10",
+    "light11": "Light / switch 11",
+    "name11": "Label 11",
+    "light12": "Light / switch 12",
+    "name12": "Label 12"
+  },
+  "screen": {
+    "lighting": "Lighting",
+    "select": "Choose entities",
+    "on": "ON",
+    "off": "OFF",
+    "unknown": "Unavailable",
+    "waiting": "Waiting for HA",
+    "failed": "Not sent",
+    "timeout": "No feedback",
+    "active": "on",
+    "missing": "unknown",
+    "prev": "Previous",
+    "next": "Next",
+    "page": "Page"
+  }
+}
