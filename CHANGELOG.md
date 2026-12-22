@@ -1,3 +1,7 @@
+## 0.1.4
+- Weiche, runde Lampenkontur mit nativem LVGL-Kreisbogen statt polygonaler Linien.
+- Einheitliche Icon-Farben und Zustandsanzeige auf Haupt- und Unterseite. Hauptkachel zeigt AN/AUS zusätzlich zum Zähler; die Hintergrundfarbe bleibt konstant.
+
 ## 0.1.3
 - Unterseite mit nativen Tessera-Farben Grün und Mint/Petrol im Schachbrettmuster, stärker gerundeten Kacheln ohne leuchtenden Rand.
 - Neutrale Kontursymbole bei AUS und gelbe gefüllte Symbole bei AN. Hintergrundfarbe bleibt beim Schalten gleich.

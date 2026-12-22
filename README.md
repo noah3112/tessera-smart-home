@@ -1,6 +1,6 @@
 # Tessera Smart Home Panel
 
-Version 0.1.3 – kompakte Beleuchtungssteuerung.
+Version 0.1.4 – kompakte Beleuchtungssteuerung.
 
 Eine Kachel pro Raum, Bereich oder Etage. Mehrere Kacheln desselben Typs können unabhängig konfiguriert werden.
 

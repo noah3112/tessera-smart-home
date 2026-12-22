@@ -35,39 +35,57 @@ static void position(lv_obj_t *o, int x, int y, int w, int h) {
 static void visible(lv_obj_t *o, bool on) {
   if(on) lv_obj_remove_flag(o,LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);
 }
-// A small vector contour: the outline glyph is not guaranteed in Tessera's
-// built-in icon font. Keep point arrays alive as long as LVGL uses them.
+// Use LVGL's anti-aliased circular arc for the glass dome. Only the short
+// neck and the screw base are lines; no coarse polygon for the round head.
 struct BulbOutline {
-  lv_obj_t *body{},*foot{};
-  std::array<lv_point_precise_t,18> outline{};
+  lv_obj_t *dome{},*neck{},*foot{};
+  std::array<lv_point_precise_t,4> neck_points{};
   std::array<lv_point_precise_t,2> base{};
   void make(lv_obj_t *p) {
-    body=lv_line_create(p);foot=lv_line_create(p);
-    for(auto *o:{body,foot}){
+    dome=lv_arc_create(p);neck=lv_line_create(p);foot=lv_line_create(p);
+    lv_obj_remove_style_all(dome);
+    lv_obj_remove_flag(dome,LV_OBJ_FLAG_CLICKABLE);
+    lv_arc_set_rotation(dome,0);
+    lv_arc_set_bg_angles(dome,135,45);
+    lv_obj_set_style_arc_opa(dome,LV_OPA_COVER,LV_PART_MAIN);
+    lv_obj_set_style_arc_rounded(dome,true,LV_PART_MAIN);
+    lv_obj_set_style_arc_opa(dome,LV_OPA_TRANSP,LV_PART_INDICATOR);
+    for(auto *o:{neck,foot}){
       lv_obj_remove_flag(o,LV_OBJ_FLAG_CLICKABLE);
       lv_obj_set_style_line_rounded(o,true,0);
     }
     show(false);
   }
-  void show(bool on){visible(body,on);visible(foot,on);}
+  void show(bool on){visible(dome,on);visible(neck,on);visible(foot,on);}
   void draw(int x,int y,int w,int h,lv_color_t color) {
-    int side=std::max(1,std::min(w,h));
-    int left=x+(w-side)/2,top=y+(h-side)/2;
-    constexpr int xy[][2]={{8,18},{8,16},{5,13},{4,10},{4,7},{5,4},{8,2},{12,1},{16,2},{19,4},{20,7},{20,10},{19,13},{16,16},{16,18},{14,18},{10,18},{8,18}};
-    auto pt=[&](int a,int b){return lv_point_precise_t{(lv_value_precise_t)(a*side/24),(lv_value_precise_t)(b*side/24)};};
-    for(size_t i=0;i<outline.size();i++)outline[i]=pt(xy[i][0],xy[i][1]);
-    base[0]=pt(9,22);base[1]=pt(15,22);
-    lv_line_set_points(body,outline.data(),outline.size());
+    const int side=std::max(1,std::min(w,h)),stroke=std::max(1,side/12);
+    const int left=x+(w-side)/2,top=y+(h-side)/2;
+    const int head=std::max(2,side*3/4),dx=(side-head)/2,dy=std::max(1,side/24);
+    const int cx=dx+head/2,cy=dy+head/2;
+    const int q=std::max(1,((head-stroke)*707+1000)/2000);
+    const int stem=std::max(1,side/6),neck_y=side*18/24,base_y=side*21/24;
+    auto pt=[](int a,int b){return lv_point_precise_t{(lv_value_precise_t)a,(lv_value_precise_t)b};};
+    neck_points={pt(cx-q,cy+q),pt(cx-stem,neck_y),pt(cx+stem,neck_y),pt(cx+q,cy+q)};
+    base={pt(cx-stem,base_y),pt(cx+stem,base_y)};
+    position(dome,left+dx,top+dy,head,head);
+    lv_obj_set_style_arc_width(dome,stroke,LV_PART_MAIN);
+    lv_obj_set_style_arc_color(dome,color,LV_PART_MAIN);
+    lv_line_set_points(neck,neck_points.data(),neck_points.size());
     lv_line_set_points(foot,base.data(),base.size());
-    for(auto *o:{body,foot}){
-      lv_obj_set_pos(o,left,top);
-      lv_obj_set_size(o,side,side);
-      lv_obj_set_style_line_width(o,std::max(1,side/13),0);
+    for(auto *o:{neck,foot}){
+      position(o,left,top,side,side);
+      lv_obj_set_style_line_width(o,stroke,0);
       lv_obj_set_style_line_color(o,color,0);
     }
     show(true);
   }
 };
+static lv_color_t bulb_color(bool lit,bool problem) {
+  return problem?ui::tone_color(Tone::ALERT,theme::INK):lit?ui::tone_color(Tone::BUSY,theme::INK):ui::color(theme::INK_SOFT);
+}
+static lv_color_t bulb_disc(bool lit,bool problem,lv_color_t hue) {
+  return lit||problem?lv_color_mix(hue,ui::color(theme::TRACK),lit?150:75):ui::color(theme::TRACK);
+}
 static lv_obj_t *label(lv_obj_t *p, Font f, bool center=true) {
   auto *o=ui::label(p,f,theme::INK);
   lv_label_set_long_mode(o,LV_LABEL_LONG_DOT);
@@ -133,8 +151,8 @@ class LightingTile : public tessera::Tile {
       l.option=opt;l.entity=id;l.alias=c.options[key.c_str()]|"";
       l.name=l.alias.empty()?fallback_name(id):l.alias;
     }
-    title=label(c.parent,Font::TITLE,false);icon=label(c.parent,Font::ICON);
-    value=label(c.parent,Font::BODY,false);outline.make(c.parent);
+    title=label(c.parent,Font::TITLE,false);disc=ui::block(c.parent,theme::TRACK);icon=label(disc,Font::ICON);
+    value=label(c.parent,Font::BODY,false);outline.make(disc);
     draw();
   }
   void on_state(JsonObjectConst d) override { if(update(selection,d)) draw(); }
@@ -146,13 +164,16 @@ class LightingTile : public tessera::Tile {
  private:
   void draw(){
     const int on=count_state(selection,State::ON), unknown=count_state(selection,State::UNKNOWN);
-    const Tone tone=unknown?Tone::ALERT:on?Tone::BUSY:Tone::ACCENT;
-    ui::set_card_color(on?CardColor::YELLOW:CardColor::BLUE);
+    const bool lit=on>0,problem=!lit&&unknown>0;
+    const Tone tone=problem?Tone::ALERT:Tone::NORMAL;
+    auto hue=bulb_color(lit,problem);
+    ui::set_card_color(CardColor::BLUE);
     const int p=std::max(2,ui::px(4)),g=std::max(2,ui::px(3)),b=ui::line_height(Font::BODY);
     const int ih=ui::line_height(Font::ICON),iw=ui::text_width(ui::icon(BULB),Font::ICON);
     const int iconw=std::max(ih,iw),width=std::max(1,w-2*p);
-    std::string text=summary(plugin,selection);
-    if(unknown) text+=" · "+std::to_string(unknown)+" ?";
+    std::string count=summary(plugin,selection);
+    std::string status=tr(plugin,lit?"on":problem?"unknown":"off");
+    std::string text=selection.count?status+" · "+count:count;
     // A compact tile uses the same horizontal composition as the light detail cards.
     bool has_icon=ih<=h && width-iconw-g>=ui::text_width(name,Font::BODY);
     int left=p+(has_icon?iconw+g:0),tw=std::max(1,w-left-p);
@@ -161,16 +182,27 @@ class LightingTile : public tessera::Tile {
     if(th+b+g>h) {tf=Font::BODY;th=b;}
     bool has_value=th+b+g<=h;
     int stack=th+(has_value?g+b:0),y=std::max(0,(h-stack)/2);
-    visible(icon,has_icon&&on>0);
-    if(has_icon&&on>0)write(icon,ui::icon(BULB),Font::ICON,p,std::max(0,(h-ih)/2),iconw,ih,tone);
-    if(has_icon&&!on)outline.draw(p,std::max(0,(h-ih)/2),iconw,ih,ui::tone_color(tone,theme::INK));
-    else outline.show(false);
+    visible(disc,has_icon);
+    if(has_icon){
+      position(disc,p,std::max(0,(h-iconw)/2),iconw,iconw);
+      lv_obj_set_style_radius(disc,iconw/2,0);
+      lv_obj_set_style_bg_color(disc,bulb_disc(lit,problem,hue),0);
+      visible(icon,lit);
+      if(lit){
+        write(icon,ui::icon(BULB),Font::ICON,0,std::max(0,(iconw-ih)/2),iconw,ih);
+        lv_obj_set_style_text_color(icon,hue,0);
+        outline.show(false);
+      }else outline.draw(0,0,iconw,iconw,hue);
+    }
+    if(selection.count&&ui::text_width(text,Font::BODY)>tw){
+      text=(problem?"?":status)+" "+std::to_string(on)+"/"+std::to_string(selection.count);
+    }
     write(title,name,tf,left,y,tw,th);
     visible(value,has_value);
     if(has_value)write(value,text,Font::BODY,left,y+th+g,tw,b,tone);
   }
   SmartHomePanel*plugin;Shared *shared;Selection selection;std::string name;
-  int w=0,h=0,tile=-1;lv_obj_t *title{},*icon{},*value{};BulbOutline outline;
+  int w=0,h=0,tile=-1;lv_obj_t *title{},*disc{},*icon{},*value{};BulbOutline outline;
 };
 
 struct Rect {
@@ -240,7 +272,7 @@ class LightsCard : public tessera::Card {
     const bool lit=l.state==State::ON,known=l.state!=State::UNKNOWN;
     const bool problem=!known||!l.error.empty();
     const Tone accent=problem?Tone::ALERT:l.pending?Tone::ACCENT:Tone::NORMAL;
-    auto hue=problem?ui::tone_color(Tone::ALERT,theme::INK):lit?ui::tone_color(Tone::BUSY,theme::INK):ui::color(theme::INK_SOFT);
+    auto hue=bulb_color(lit,problem);
     position(c.bg,r.x,r.y,r.w,r.h);
     int pad=std::max(2,ui::px(4)),gap=std::max(2,ui::px(3)),b=ui::line_height(Font::BODY),ih=ui::line_height(Font::ICON);
     int iw=ui::text_width(ui::icon(BULB),Font::ICON);
@@ -258,7 +290,7 @@ class LightsCard : public tessera::Card {
     if(icon_fits){
       position(c.disc,pad,(r.h-ds)/2,ds,ds);
       lv_obj_set_style_radius(c.disc,ds/2,0);
-      lv_obj_set_style_bg_color(c.disc,lit||problem?lv_color_mix(hue,ui::color(theme::TRACK),lit?150:75):ui::color(theme::TRACK),0);
+      lv_obj_set_style_bg_color(c.disc,bulb_disc(lit,problem,hue),0);
       visible(c.icon,lit);
       if(lit){
         write(c.icon,ui::icon(BULB),Font::ICON,0,std::max(0,(ds-ih)/2),ds,ih);
