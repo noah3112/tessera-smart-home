@@ -234,14 +234,13 @@ class LightsCard : public tessera::Card {
     }
   }
  private:
-  void draw_cell(Cell&c,int index,Rect r){
+  void draw_cell(Cell&c,int index,Rect r,bool green){
     c.index=index;c.hit=r;visible(c.bg,true);
     const auto&l=selection.lights[index];
     const bool lit=l.state==State::ON,known=l.state!=State::UNKNOWN;
     const bool problem=!known||!l.error.empty();
-    const Tone accent=problem?Tone::ALERT:lit?Tone::BUSY:l.pending?Tone::ACCENT:Tone::NORMAL;
-    auto base=ui::color(theme::PAGE);
-    auto hue=ui::tone_color(problem?Tone::ALERT:lit?Tone::BUSY:Tone::ACCENT,theme::INK);
+    const Tone accent=problem?Tone::ALERT:l.pending?Tone::ACCENT:Tone::NORMAL;
+    auto hue=problem?ui::tone_color(Tone::ALERT,theme::INK):lit?ui::tone_color(Tone::BUSY,theme::INK):ui::color(theme::INK_SOFT);
     position(c.bg,r.x,r.y,r.w,r.h);
     int pad=std::max(2,ui::px(4)),gap=std::max(2,ui::px(3)),b=ui::line_height(Font::BODY),ih=ui::line_height(Font::ICON);
     int iw=ui::text_width(ui::icon(BULB),Font::ICON);
@@ -250,16 +249,16 @@ class LightsCard : public tessera::Card {
     int left=pad+(icon_fits?ds+gap:0),inner=std::max(1,r.w-left-pad);
     std::string state=!l.error.empty()?l.error:l.pending?tr(plugin,"waiting"):tr(plugin,lit?"on":known?"off":"unknown");
     int total=2*b+gap,y=std::max(0,(r.h-total)/2);
-    // Mix with the actual page color instead of the bright generic TRACK surface.
-    // The amber (active) and blue (inactive) accents remain distinct in either theme.
-    lv_obj_set_style_bg_color(c.bg,lv_color_mix(hue,base,lit?52:problem?38:24),0);
-    lv_obj_set_style_border_width(c.bg,lit?2:1,0);
-    lv_obj_set_style_border_color(c.bg,lv_color_mix(hue,base,lit?190:problem?150:70),0);
+    // Use Tessera's native swatches, not another custom palette.
+    // Only the icon changes with the actual state, as on the main screen.
+    lv_obj_set_style_bg_color(c.bg,ui::card_color(green?CardColor::GREEN:CardColor::MINT),0);
+    lv_obj_set_style_radius(c.bg,std::max(1,std::min(r.h/3,ui::px(18))),0);
+    lv_obj_set_style_border_width(c.bg,0,0);
     visible(c.disc,icon_fits);
     if(icon_fits){
       position(c.disc,pad,(r.h-ds)/2,ds,ds);
       lv_obj_set_style_radius(c.disc,ds/2,0);
-      lv_obj_set_style_bg_color(c.disc,lv_color_mix(hue,base,lit?100:problem?80:48),0);
+      lv_obj_set_style_bg_color(c.disc,lit||problem?lv_color_mix(hue,ui::color(theme::TRACK),lit?150:75):ui::color(theme::TRACK),0);
       visible(c.icon,lit);
       if(lit){
         write(c.icon,ui::icon(BULB),Font::ICON,0,std::max(0,(ds-ih)/2),ds,ih);
@@ -271,7 +270,7 @@ class LightsCard : public tessera::Card {
     }
     write(c.name,l.name,Font::BODY,left,y,inner,b);
     write(c.status,state,Font::BODY,left,y+b+gap,inner,b,accent);
-    if(!problem&&!lit&&!l.pending)ui::set_color(c.status,theme::MUTED);
+    if(!problem&&!l.pending)ui::set_color(c.status,theme::INK_SOFT);
   }
   void draw_nav(Nav&n,Rect r,const std::string&s,bool enabled){
     n.hit=enabled?r:Rect{};
@@ -299,7 +298,7 @@ class LightsCard : public tessera::Card {
     std::string text=summary(plugin,selection);
     int unknown=count_state(selection,State::UNKNOWN);
     if(unknown) text+=" · "+std::to_string(unknown)+" "+tr(plugin,"missing");
-    write(heading,text,Font::BODY,0,0,w,hh,unknown?Tone::ALERT:count_state(selection,State::ON)?Tone::BUSY:Tone::ACCENT);
+    write(heading,text,Font::BODY,0,0,w,hh,unknown?Tone::ALERT:count_state(selection,State::ON)?Tone::BUSY:Tone::NORMAL);
     const int start=page*capacity,n=std::max(0,std::min(capacity,selection.count-start));
     // Reserve identical row height on every page, including a partial final page.
     int actual_rows=std::max(1,(std::min(capacity,selection.count)+cols-1)/cols);
@@ -311,7 +310,7 @@ class LightsCard : public tessera::Card {
       int row=i/cols,col=i%cols;
       int cw=(w-(cols-1)*g)/cols;
       int left=col*(cw+g),width=col==cols-1?w-left:cw;
-      draw_cell(c,start+i,{left,hh+g+row*(cellh+g),width,cellh});
+      draw_cell(c,start+i,{left,hh+g+row*(cellh+g),width,cellh},((start/cols+row+col)%2)==0);
     }
     visible(prev.bg,paginated);visible(next.bg,paginated);visible(pageLabel,paginated);
     if(paginated){

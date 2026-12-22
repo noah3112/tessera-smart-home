@@ -1,3 +1,7 @@
+## 0.1.3
+- Unterseite mit nativen Tessera-Farben Grün und Mint/Petrol im Schachbrettmuster, stärker gerundeten Kacheln ohne leuchtenden Rand.
+- Neutrale Kontursymbole bei AUS und gelbe gefüllte Symbole bei AN. Hintergrundfarbe bleibt beim Schalten gleich.
+
 ## 0.1.2
 - Lampensymbole im AUS-Zustand als ungefüllte Kontur; bei AN weiterhin gefüllt. Layout, Farben und Einstellungen unverändert.
 
