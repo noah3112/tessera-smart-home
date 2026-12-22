@@ -11,7 +11,7 @@ using tessera::Font;
 using tessera::Tone;
 using tessera::CardColor;
 constexpr int MAX_LIGHTS = 12;
-constexpr int MAX_VISIBLE = 6;
+constexpr int MAX_VISIBLE = MAX_LIGHTS;
 constexpr uint32_t BULB = 0xF0335;
 
 enum class State { UNKNOWN, OFF, ON };
@@ -100,8 +100,8 @@ class LightingTile : public tessera::Tile {
       l.option=opt;l.entity=id;l.alias=c.options[key.c_str()]|"";
       l.name=l.alias.empty()?fallback_name(id):l.alias;
     }
-    title=label(c.parent,Font::TITLE);icon=label(c.parent,Font::ICON);
-    value=label(c.parent,Font::TITLE);hint=label(c.parent,Font::BODY);
+    title=label(c.parent,Font::TITLE,false);icon=label(c.parent,Font::ICON);
+    value=label(c.parent,Font::BODY,false);
     draw();
   }
   void on_state(JsonObjectConst d) override { if(update(selection,d)) draw(); }
@@ -113,26 +113,29 @@ class LightingTile : public tessera::Tile {
  private:
   void draw(){
     const int on=count_state(selection,State::ON), unknown=count_state(selection,State::UNKNOWN);
-    ui::set_card_color(on?CardColor::YELLOW:CardColor::GRAY);
-    const int p=ui::px(4),g=ui::px(3),b=ui::line_height(Font::BODY);
-    const int ih=ui::line_height(Font::ICON),width=std::max(1,w-2*p);
-    const std::string text=summary(plugin,selection);
-    Font tf=fit(name,Font::TITLE,width),vf=fit(text,Font::TITLE,width);
-    int th=ui::line_height(tf),vh=ui::line_height(vf);
-    bool show_icon=ih+th+vh+2*g<=h-2*p;
-    bool show_hint=unknown>0 && th+vh+(show_icon?ih+g:0)+b+2*g<=h-2*p;
-    int total=th+g+vh+(show_icon?ih+g:0)+(show_hint?b+g:0);
-    int y=std::max(0,(h-total)/2);
-    visible(icon,show_icon);
-    if(show_icon){write(icon,ui::icon(BULB),Font::ICON,p,y,width,ih,on?Tone::BUSY:Tone::NORMAL);y+=ih+g;}
-    write(title,name,tf,p,y,width,th);y+=th+g;
-    visible(value,y+vh<=h);
-    if(y+vh<=h)write(value,text,vf,p,y,width,vh,on?Tone::BUSY:Tone::NORMAL);
-    y+=vh+g;visible(hint,show_hint);
-    if(show_hint)write(hint,std::to_string(unknown)+" "+tr(plugin,"missing"),Font::BODY,p,y,width,b,Tone::ALERT);
+    const Tone tone=unknown?Tone::ALERT:on?Tone::BUSY:Tone::ACCENT;
+    ui::set_card_color(on?CardColor::YELLOW:CardColor::BLUE);
+    const int p=std::max(2,ui::px(4)),g=std::max(2,ui::px(3)),b=ui::line_height(Font::BODY);
+    const int ih=ui::line_height(Font::ICON),iw=ui::text_width(ui::icon(BULB),Font::ICON);
+    const int iconw=std::max(ih,iw),width=std::max(1,w-2*p);
+    std::string text=summary(plugin,selection);
+    if(unknown) text+=" · "+std::to_string(unknown)+" ?";
+    // A compact tile uses the same horizontal composition as the light detail cards.
+    bool has_icon=ih<=h && width-iconw-g>=ui::text_width(name,Font::BODY);
+    int left=p+(has_icon?iconw+g:0),tw=std::max(1,w-left-p);
+    Font tf=fit(name,Font::TITLE,tw);
+    int th=ui::line_height(tf);
+    if(th+b+g>h) {tf=Font::BODY;th=b;}
+    bool has_value=th+b+g<=h;
+    int stack=th+(has_value?g+b:0),y=std::max(0,(h-stack)/2);
+    visible(icon,has_icon);
+    if(has_icon)write(icon,ui::icon(BULB),Font::ICON,p,std::max(0,(h-ih)/2),iconw,ih,tone);
+    write(title,name,tf,left,y,tw,th);
+    visible(value,has_value);
+    if(has_value)write(value,text,Font::BODY,left,y+th+g,tw,b,tone);
   }
   SmartHomePanel*plugin;Shared *shared;Selection selection;std::string name;
-  int w=0,h=0,tile=-1;lv_obj_t *title{},*icon{},*value{},*hint{};
+  int w=0,h=0,tile=-1;lv_obj_t *title{},*icon{},*value{};
 };
 
 struct Rect {
@@ -140,12 +143,12 @@ struct Rect {
   bool contains(int px,int py)const{return px>=x && px<x+w && py>=y && py<y+h;}
 };
 struct Cell {
-  lv_obj_t *bg{},*icon{},*name{},*status{};
+  lv_obj_t *bg{},*disc{},*icon{},*name{},*status{};
   Rect hit;
   int index=-1;
   void make(lv_obj_t *p) {
-    bg=ui::block(p,theme::TRACK); icon=label(bg,Font::ICON);
-    name=label(bg,Font::TITLE);status=label(bg,Font::BODY);
+    bg=ui::block(p,theme::TRACK); disc=ui::block(bg,theme::TRACK); icon=label(disc,Font::ICON);
+    name=label(bg,Font::BODY,false);status=label(bg,Font::BODY,false);
     lv_obj_set_style_radius(bg,ui::px(9),0);
   }
 };
@@ -157,7 +160,7 @@ class LightsCard : public tessera::Card {
  public:
   LightsCard(SmartHomePanel*p,Selection s):plugin(p),selection(std::move(s)){}
   void open(const tessera::CardContext&c) override {
-    w=c.width;h=c.height;heading=label(c.parent,Font::TITLE);
+    w=c.width;h=c.height;heading=label(c.parent,Font::BODY);
     for(auto &cell:cells)cell.make(c.parent);
     prev.make(c.parent);next.make(c.parent);pageLabel=label(c.parent,Font::BODY);
     draw();
@@ -199,23 +202,34 @@ class LightsCard : public tessera::Card {
     c.index=index;c.hit=r;visible(c.bg,true);
     const auto&l=selection.lights[index];
     const bool lit=l.state==State::ON,known=l.state!=State::UNKNOWN;
+    const bool problem=!known||!l.error.empty();
+    const Tone accent=problem?Tone::ALERT:lit?Tone::BUSY:l.pending?Tone::ACCENT:Tone::NORMAL;
+    auto base=ui::color(theme::PAGE);
+    auto hue=ui::tone_color(problem?Tone::ALERT:lit?Tone::BUSY:Tone::ACCENT,theme::INK);
     position(c.bg,r.x,r.y,r.w,r.h);
-    int pad=ui::px(4),gap=ui::px(2),b=ui::line_height(Font::BODY),ih=ui::line_height(Font::ICON);
-    int inner=std::max(1,r.w-2*pad);
-    Font f=fit(l.name,Font::TITLE,inner);
-    int nh=ui::line_height(f);
+    int pad=std::max(2,ui::px(4)),gap=std::max(2,ui::px(3)),b=ui::line_height(Font::BODY),ih=ui::line_height(Font::ICON);
+    int iw=ui::text_width(ui::icon(BULB),Font::ICON);
+    int ds=std::max(ih,iw)+2*std::max(1,ui::px(2));
+    bool icon_fits=ds<=r.h-2*pad && r.w-ds-2*pad-gap>=ui::text_width("HWR",Font::BODY);
+    int left=pad+(icon_fits?ds+gap:0),inner=std::max(1,r.w-left-pad);
     std::string state=!l.error.empty()?l.error:l.pending?tr(plugin,"waiting"):tr(plugin,lit?"on":known?"off":"unknown");
-    bool icon_fits=ih+nh+b+2*gap+2*pad<=r.h;
-    int total=nh+b+gap+(icon_fits?ih+gap:0),y=std::max(0,(r.h-total)/2);
-    lv_obj_set_style_bg_color(c.bg,lit?lv_color_mix(ui::card_color(CardColor::YELLOW),ui::color(theme::TRACK),120):ui::color(theme::TRACK),0);
+    int total=2*b+gap,y=std::max(0,(r.h-total)/2);
+    // Mix with the actual page color instead of the bright generic TRACK surface.
+    // The amber (active) and blue (inactive) accents remain distinct in either theme.
+    lv_obj_set_style_bg_color(c.bg,lv_color_mix(hue,base,lit?52:problem?38:24),0);
     lv_obj_set_style_border_width(c.bg,lit?2:1,0);
-    lv_obj_set_style_border_color(c.bg,lit?ui::tone_color(Tone::BUSY,theme::INK):ui::color(theme::TRACK),0);
-    visible(c.icon,icon_fits);
-    if(icon_fits){write(c.icon,ui::icon(BULB),Font::ICON,pad,y,inner,ih,lit?Tone::BUSY:Tone::NORMAL);if(!lit)ui::set_color(c.icon,theme::MUTED);y+=ih+gap;}
-    write(c.name,l.name,f,pad,y,inner,nh);
-    y+=nh+gap;
-    write(c.status,state,Font::BODY,pad,y,inner,b,!l.error.empty()||!known?Tone::ALERT:lit||l.pending?Tone::BUSY:Tone::NORMAL);
-    if(known&&!lit&&!l.pending&&l.error.empty())ui::set_color(c.status,theme::MUTED);
+    lv_obj_set_style_border_color(c.bg,lv_color_mix(hue,base,lit?190:problem?150:70),0);
+    visible(c.disc,icon_fits);
+    if(icon_fits){
+      position(c.disc,pad,(r.h-ds)/2,ds,ds);
+      lv_obj_set_style_radius(c.disc,ds/2,0);
+      lv_obj_set_style_bg_color(c.disc,lv_color_mix(hue,base,lit?100:problem?80:48),0);
+      write(c.icon,ui::icon(BULB),Font::ICON,0,std::max(0,(ds-ih)/2),ds,ih);
+      lv_obj_set_style_text_color(c.icon,hue,0);
+    }
+    write(c.name,l.name,Font::BODY,left,y,inner,b);
+    write(c.status,state,Font::BODY,left,y+b+gap,inner,b,accent);
+    if(!problem&&!lit&&!l.pending)ui::set_color(c.status,theme::MUTED);
   }
   void draw_nav(Nav&n,Rect r,const std::string&s,bool enabled){
     n.hit=enabled?r:Rect{};
@@ -226,10 +240,13 @@ class LightsCard : public tessera::Card {
     if(!enabled)ui::set_color(n.text,theme::MUTED);
   }
   void draw(){
-    const int g=std::max(2,ui::px(5)),hh=ui::line_height(Font::TITLE),b=ui::line_height(Font::BODY);
+    const int g=std::max(2,ui::px(4)),b=ui::line_height(Font::BODY),hh=b;
     int navh=std::max(ui::mm(8),b+g);
     const int available=std::max(1,h-hh-g);
-    const int min_height=std::max(ui::mm(14),2*b+3*g);
+    // A horizontal icon needs no extra vertical line. Target 8 mm touch rows
+    // with two readable text lines; cap the row height even for a short list.
+    const int min_height=std::max(ui::mm(8),2*b+g+2*std::max(2,ui::px(4)));
+    const int ideal_height=std::max(min_height,ui::mm(10));
     int cols=w>=ui::mm(43)?2:1;
     auto row_count=[&](int space){return std::max(1,std::min(MAX_VISIBLE/cols,(space+g)/(min_height+g)));};
     int rows=row_count(available),capacity=cols*rows;
@@ -240,20 +257,18 @@ class LightsCard : public tessera::Card {
     std::string text=summary(plugin,selection);
     int unknown=count_state(selection,State::UNKNOWN);
     if(unknown) text+=" · "+std::to_string(unknown)+" "+tr(plugin,"missing");
-    Font hf=fit(text,Font::TITLE,w);
-    write(heading,text,hf,0,0,w,hh);
-    const int start=page*capacity,n=std::min(capacity,selection.count-start);
-    int actual_rows=std::max(1,(n+cols-1)/cols);
+    write(heading,text,Font::BODY,0,0,w,hh,unknown?Tone::ALERT:count_state(selection,State::ON)?Tone::BUSY:Tone::ACCENT);
+    const int start=page*capacity,n=std::max(0,std::min(capacity,selection.count-start));
+    // Reserve identical row height on every page, including a partial final page.
+    int actual_rows=std::max(1,(std::min(capacity,selection.count)+cols-1)/cols);
     int area=std::max(1,available-(paginated?navh+g:0));
-    int cellh=std::max(1,(area-(actual_rows-1)*g)/actual_rows);
-    // Keep a single or final unpaired light full-width.
+    int cellh=std::max(1,std::min(ideal_height,(area-(actual_rows-1)*g)/actual_rows));
     for(int i=0;i<MAX_VISIBLE;i++){
       auto&c=cells[i];
       if(i>=n){c.index=-1;c.hit={};visible(c.bg,false);continue;}
       int row=i/cols,col=i%cols;
       int cw=(w-(cols-1)*g)/cols;
       int left=col*(cw+g),width=col==cols-1?w-left:cw;
-      if(cols==2&&i==n-1&&col==0)width=w;
       draw_cell(c,start+i,{left,hh+g+row*(cellh+g),width,cellh});
     }
     visible(prev.bg,paginated);visible(next.bg,paginated);visible(pageLabel,paginated);
