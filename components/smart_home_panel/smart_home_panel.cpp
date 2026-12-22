@@ -464,7 +464,7 @@ struct HeatingShared { HeatingSelection selected; };
 static bool same_number(float a,float b){return a==b || (std::isnan(a)&&std::isnan(b));}
 static bool change_number(float &a,float b){bool changed=!same_number(a,b);a=b;return changed;}
 static std::string temperature(float f){
-  if(!std::isfinite(f))return "–";
+  if(!std::isfinite(f))return "-";
   char out[24];
   const bool two=std::fabs(f*10-std::round(f*10))>0.001f;
   snprintf(out,sizeof(out),two?"%.2f°":"%.1f°",static_cast<double>(f));
@@ -576,14 +576,51 @@ class HeatingTile:public tessera::Tile{
   SmartHomePanel*plugin;HeatingShared*shared;HeatingSelection selection;std::string name;
   int w=0,h=0,tile=-1;lv_obj_t*title{},*disc{},*icon{},*value{};
 };
+// Temperature display in a room cell: two separate, centred values share the width.
 struct RoomCell{
-  lv_obj_t *bg{},*icon{},*name{},*actual{},*target{};
+  lv_obj_t *bg{},*icon{},*name{},*actualLabel{},*targetLabel{},*actual{},*target{};
   Rect hit{};int index=-1;
   void make(lv_obj_t*p){
     bg=ui::block(p,theme::TRACK);icon=label(bg,Font::ICON);
-    name=label(bg,Font::BODY,false);actual=label(bg,Font::TITLE,false);target=label(bg,Font::BODY,false);
+    name=label(bg,Font::BODY,false);actualLabel=label(bg,Font::BODY);targetLabel=label(bg,Font::BODY);
+    actual=label(bg,Font::TITLE);target=label(bg,Font::TITLE);
   }
 };
+struct TempPanel{
+  lv_obj_t *bg{},*caption{},*number{};
+  void make(lv_obj_t*p){bg=ui::block(p,theme::TRACK);caption=label(bg,Font::BODY);number=label(bg,Font::VALUE);}
+};
+// Draw plus/minus geometrically, not using any font glyph.
+struct AdjustKey{
+  lv_obj_t *bg{},*horizontal{},*vertical{};
+  Rect hit{};
+  void make(lv_obj_t*p,bool plus){
+    bg=ui::block(p,theme::TRACK);horizontal=ui::block(bg,theme::INK);
+    if(plus)vertical=ui::block(bg,theme::INK);
+  }
+  void draw(Rect r,bool enabled,CardColor card){
+    hit=enabled?r:Rect{};position(bg,r.x,r.y,r.w,r.h);
+    lv_obj_set_style_radius(bg,std::max(1,std::min(r.h/3,ui::px(18))),0);
+    lv_obj_set_style_bg_color(bg,enabled?ui::card_color(card):ui::color(theme::TRACK),0);
+    int length=std::max(1,std::min({ui::mm(9),r.h/2,r.w/3}));
+    int thick=std::max(1,length/6);
+    auto ink=ui::color(enabled?theme::INK:theme::MUTED);
+    position(horizontal,(r.w-length)/2,(r.h-thick)/2,length,thick);
+    lv_obj_set_style_radius(horizontal,thick/2,0);
+    lv_obj_set_style_bg_color(horizontal,ink,0);
+    if(vertical){
+      position(vertical,(r.w-thick)/2,(r.h-length)/2,thick,length);
+      lv_obj_set_style_radius(vertical,thick/2,0);
+      lv_obj_set_style_bg_color(vertical,ink,0);
+    }
+  }
+};
+static Font temperature_font(const std::string&s,int width,int height,Font preferred=Font::VALUE){
+  if(preferred==Font::VALUE && ui::text_width(s,Font::VALUE)<=width&&ui::line_height(Font::VALUE)<=height)return Font::VALUE;
+  if((preferred==Font::VALUE||preferred==Font::HEADLINE)&&ui::text_width(s,Font::HEADLINE)<=width&&ui::line_height(Font::HEADLINE)<=height)return Font::HEADLINE;
+  if(ui::text_width(s,Font::TITLE)<=width&&ui::line_height(Font::TITLE)<=height)return Font::TITLE;
+  return Font::BODY;
+}
 class HeatingCard:public tessera::Card{
  public:
   HeatingCard(SmartHomePanel*p,HeatingSelection s):plugin(p),selection(std::move(s)){}
@@ -592,9 +629,9 @@ class HeatingCard:public tessera::Card{
     for(auto &cell:cells)cell.make(c.parent);
     prev.make(c.parent);next.make(c.parent);pageLabel=label(c.parent,Font::BODY);
     detail=ui::block(c.parent,theme::PAGE);
-    room=label(detail,Font::TITLE);status=label(detail,Font::BODY);actual=label(detail,Font::TITLE);
-    targetLabel=label(detail,Font::BODY);target=label(detail,Font::VALUE);message=label(detail,Font::BODY);
-    minus.make(detail);plus.make(detail);
+    room=label(detail,Font::HEADLINE);status=label(detail,Font::BODY);statusIcon=label(detail,Font::ICON);
+    currentPanel.make(detail);targetPanel.make(detail);message=label(detail,Font::BODY);
+    minus.make(detail,false);plus.make(detail,true);
     draw();
   }
   void on_state(JsonObjectConst d)override{if(update_heating(selection,d))draw();}
@@ -642,7 +679,7 @@ class HeatingCard:public tessera::Card{
     n.hit=enabled?r:Rect{};position(n.bg,r.x,r.y,r.w,r.h);
     lv_obj_set_style_radius(n.bg,std::max(1,std::min(r.h/3,ui::px(18))),0);
     lv_obj_set_style_bg_color(n.bg,enabled?ui::card_color(color):ui::color(theme::TRACK),0);
-    Font f=(s=="+"||s=="−")?Font::TITLE:Font::BODY;
+    Font f=Font::BODY;
     int b=ui::line_height(f);write(n.text,s,f,0,std::max(0,(r.h-b)/2),r.w,b,Tone::NORMAL);
     if(!enabled)ui::set_color(n.text,theme::MUTED);
   }
@@ -651,45 +688,73 @@ class HeatingCard:public tessera::Card{
     position(c.bg,r.x,r.y,r.w,r.h);
     lv_obj_set_style_radius(c.bg,std::min(r.h/3,std::max(1,ui::px(18))),0);
     lv_obj_set_style_bg_color(c.bg,ui::card_color(green?CardColor::GREEN:CardColor::MINT),0);
-    int p=std::max(2,ui::px(4)),g=std::max(1,ui::px(2)),b=ui::line_height(Font::BODY),th=ui::line_height(Font::TITLE);
+    int p=std::max(3,std::min(ui::px(8),r.w/10)),g=std::max(2,ui::px(3)),b=ui::line_height(Font::BODY);
     int ih=ui::line_height(Font::ICON),iw=ui::text_width(ui::icon(THERMOMETER),Font::ICON),ds=std::max(ih,iw);
     bool show=ds<=r.w/3&&ds<=r.h;
     int namew=std::max(1,r.w-2*p-(show?ds+g:0));
-    int row=std::max(b,show?ih:0),stack=row+th+b+2*g;
-    int y=std::max(0,(r.h-stack)/2);
+    int row=std::max(b,show?ih:0),inner=std::max(2,r.w-2*p),half=std::max(1,(inner-g)/2);
+    int valueh=std::max(b,r.h-row-b-2*g-2*std::max(2,ui::px(3)));
+    std::string av=temperature(t.current),tv=temperature(t.target);
+    Font af=temperature_font(av,half,valueh),tf=temperature_font(tv,half,valueh,Font::TITLE);
+    if(af==Font::TITLE||af==Font::BODY)tf=Font::BODY;
+    int vh=std::max(ui::line_height(af),ui::line_height(tf));
+    int stack=row+b+vh+2*g,y=std::max(0,(r.h-stack)/2);
     visible(c.icon,show);
     if(show)heat_icon(c.icon,t.state==HeatState::HEATING,p,y,ds,ih);
     write(c.name,t.name,Font::BODY,p+(show?ds+g:0),y+(row-b)/2,namew,b);
+    int vy=y+row+g;
+    std::string target_caption=tr(plugin,"target_short");
+    if(t.pending)target_caption+=" ...";else if(!t.error.empty())target_caption+=" !";else if(t.state==HeatState::UNKNOWN)target_caption+=" ?";
+    write(c.actualLabel,tr(plugin,"current_short"),Font::BODY,p,vy,half,b);
+    write(c.targetLabel,target_caption,Font::BODY,p+half+g,vy,inner-half-g,b,t.error.empty()?Tone::NORMAL:Tone::ALERT);
+    write(c.actual,av,af,p,vy+b+g+(vh-ui::line_height(af))/2,half,ui::line_height(af),heat_tone(t.state));
+    write(c.target,tv,tf,p+half+g,vy+b+g+(vh-ui::line_height(tf))/2,inner-half-g,ui::line_height(tf));
+  }
+  void draw_panel(TempPanel&panel,Rect r,const std::string&caption,const std::string&value,bool target,Tone tone){
+    position(panel.bg,r.x,r.y,r.w,r.h);
+    lv_obj_set_style_radius(panel.bg,std::max(1,std::min(r.h/4,ui::px(18))),0);
+    lv_obj_set_style_bg_color(panel.bg,target?ui::card_color(CardColor::MINT):ui::color(theme::TRACK),0);
+    const int p=std::max(2,ui::px(5)),g=std::max(2,ui::px(5)),b=ui::line_height(Font::BODY);
     int inner=std::max(1,r.w-2*p);
-    write(c.actual,temperature(t.current),Font::TITLE,p,y+row+g,inner,th,heat_tone(t.state));
-    std::string lower=tr(plugin,"target_short")+" "+temperature(t.target);
-    if(t.pending)lower+=" …";else if(!t.error.empty())lower+=" !";else if(t.state==HeatState::UNKNOWN)lower+=" ?";
-    write(c.target,lower,Font::BODY,p,y+row+th+2*g,inner,b,t.error.empty()?Tone::NORMAL:Tone::ALERT);
+    Font f=temperature_font(value,inner,std::max(1,r.h-b-g-2*p));
+    int vh=ui::line_height(f),y=std::max(0,(r.h-b-g-vh)/2);
+    write(panel.caption,caption,Font::BODY,p,y,inner,b);
+    write(panel.number,value,f,p,y+b+g,inner,vh,tone);
   }
   void draw_detail(){
     auto&r=selection.rooms[selected];visible(detail,true);position(detail,0,0,w,h);
-    int g=std::max(2,ui::px(5)),b=ui::line_height(Font::BODY),th=ui::line_height(Font::TITLE);
-    Font value_font=Font::VALUE;
-    int big=ui::line_height(value_font),buttonh=std::max(ui::mm(10),th+2*g);
-    int total=th+b+th+b+big+buttonh+b+6*g;
-    // Keep controls inside the card even on a short screen.
-    if(total>h){value_font=Font::TITLE;big=th;buttonh=std::max(ui::mm(8),th+2);total=th+b+th+b+big+buttonh+b+6*g;}
-    if(total>h){g=std::max(1,(h-th-b-th-b-big-buttonh-b)/6);total=th+b+th+b+big+buttonh+b+6*g;}
-    int y=std::max(0,(h-total)/2);
-    write(room,r.name,Font::TITLE,g,y,w-2*g,th);y+=th+g;
-    write(status,heat_state_text(plugin,r),Font::BODY,g,y,w-2*g,b,heat_tone(r.state));y+=b+g;
-    write(actual,tr(plugin,"current_short")+" "+temperature(r.current),Font::TITLE,g,y,w-2*g,th);y+=th+g;
-    write(targetLabel,tr(plugin,"target_short"),Font::BODY,g,y,w-2*g,b);y+=b;
-    std::string value=temperature(r.target);
-    if(r.pending)value+=" → "+temperature(r.requested);
-    Font vf=ui::text_width(value,value_font)<=w-2*g?value_font:Font::TITLE;
-    write(target,value,vf,g,y,w-2*g,big,r.pending?Tone::ACCENT:Tone::NORMAL);y+=big+g;
-    int bw=(w-3*g)/2;
+    int p=std::max(2,ui::px(7)),g=std::max(3,ui::px(6)),b=ui::line_height(Font::BODY);
+    Font rf=temperature_font(r.name,std::max(1,w-2*p),std::max(1,h/6),Font::HEADLINE);
+    int rh=ui::line_height(rf);
+    int ih=ui::line_height(Font::ICON),sh=std::max(ih,b);
+    // Keep a status line and control feedback visible, using the remaining height for
+    // the two readings and the large touch keys rather than centring a small stack.
+    int status_y=p+rh+g/2,panels_y=status_y+sh+g;
+    int footer_y=h-p-b,available=footer_y-g-panels_y;
+    if(available<2*b+ui::mm(8)+g){
+      p=std::max(1,ui::px(3));g=std::max(1,ui::px(3));rf=Font::TITLE;rh=ui::line_height(rf);sh=b;
+      status_y=p+rh;panels_y=status_y+sh+g;footer_y=h-p-b;available=footer_y-g-panels_y;
+    }
+    int buttons_h=std::max(1,std::min(std::max(ui::mm(10),available*35/100),std::max(1,available-g-2*b)));
+    int panels_h=std::max(1,available-g-buttons_h);
+    int btn_y=panels_y+panels_h+g;
+    int half=std::max(1,(w-2*p-g)/2),right=p+half+g,rightw=std::max(1,w-p-right);
+    write(room,r.name,rf,p,p,std::max(1,w-2*p),rh);
+    std::string st=heat_state_text(plugin,r);
+    int iw=std::max(ih,ui::text_width(ui::icon(THERMOMETER),Font::ICON));
+    bool show=sh>=ih&&iw+g+ui::text_width(st,Font::BODY)<=w-2*p;
+    int sw=std::min(w-2*p-(show?iw+g:0),ui::text_width(st,Font::BODY)+g);
+    int sx=std::max(p,(w-sw-(show?iw+g:0))/2);
+    visible(statusIcon,show);
+    if(show)heat_icon(statusIcon,r.state==HeatState::HEATING,sx,status_y+(sh-ih)/2,iw,ih);
+    write(status,st,Font::BODY,sx+(show?iw+g:0),status_y+(sh-b)/2,std::max(1,sw),b,heat_tone(r.state));
+    draw_panel(currentPanel,{p,panels_y,half,panels_h},tr(plugin,"current_short"),temperature(r.current),false,Tone::NORMAL);
+    draw_panel(targetPanel,{right,panels_y,rightw,panels_h},tr(plugin,"target_short"),temperature(r.target),true,Tone::NORMAL);
     bool enable=r.adjustable()&&!r.pending;
-    nav(minus,{g,y,bw,buttonh},"−",enable&&next_target(r,-1)<r.target-0.001f,CardColor::GREEN);
-    nav(plus,{w-g-bw,y,bw,buttonh},"+",enable&&next_target(r,1)>r.target+0.001f,CardColor::MINT);y+=buttonh+g;
-    std::string msg=r.pending?tr(plugin,"waiting"):!r.error.empty()?r.error:!r.adjustable()?tr(plugin,"no_adjust"):"";
-    write(message,msg,Font::BODY,g,y,w-2*g,b,!r.error.empty()?Tone::ALERT:Tone::NORMAL);
+    minus.draw({p,btn_y,half,buttons_h},enable&&next_target(r,-1)<r.target-0.001f,CardColor::GREEN);
+    plus.draw({right,btn_y,rightw,buttons_h},enable&&next_target(r,1)>r.target+0.001f,CardColor::MINT);
+    std::string msg=r.pending?tr(plugin,"waiting")+": "+temperature(r.requested):!r.error.empty()?r.error:!r.adjustable()?tr(plugin,"no_adjust"):"";
+    write(message,msg,Font::BODY,p,footer_y,std::max(1,w-2*p),b,!r.error.empty()?Tone::ALERT:r.pending?Tone::ACCENT:Tone::NORMAL);
   }
   void draw(){
     bool in_detail=selected>=0;
@@ -724,7 +789,8 @@ class HeatingCard:public tessera::Card{
     }else{prev.hit={};next.hit={};}
   }
   SmartHomePanel*plugin;HeatingSelection selection;std::array<RoomCell,MAX_THERMOSTATS>cells;
-  Nav prev,next,minus,plus;lv_obj_t *heading{},*pageLabel{},*detail{},*room{},*status{},*actual{},*targetLabel{},*target{},*message{};
+  Nav prev,next;AdjustKey minus,plus;TempPanel currentPanel,targetPanel;
+  lv_obj_t *heading{},*pageLabel{},*detail{},*room{},*status{},*statusIcon{},*message{};
   int w=0,h=0,page=0,pages=1,selected=-1;
 };
 

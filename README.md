@@ -1,6 +1,6 @@
 # Tessera Smart Home Panel
 
-Version 0.2.0 – Beleuchtung und Fußbodenheizung.
+Version 0.2.1 – Beleuchtung und Fußbodenheizung.
 
 Eine Kachel pro Raum, Bereich oder Etage. Mehrere Kacheln desselben Typs können unabhängig konfiguriert werden.
 
@@ -20,5 +20,5 @@ API 0.26, ESPHome ab 2026.6.2. Die Installation und auf dem realen Display verf�
 ## Heizung
 - Kachel „Heizung“ für EG/OG oder einen Raum hinzufügen, bis zu zwölf `climate`-Entitäten auswählen und optional Raumlabels vergeben.
 - Hauptkachel zeigt die bestätigte Heizaktivität (HA `hvac_action: heating`), Fragezeichen bei unbekanntem Status. Übersicht mit Ist- und Solltemperatur, automatischer Seiteneinteilung.
-- Raum antippen: Ist- und Solltemperatur sowie Plus/Minus. Jeder Tastendruck sendet nur `climate.set_temperature`, in den Grenzen des Geräts; die Bestätigung von HA abwarten. Fehlende Schrittweite: 0,5 Grad. Keine Betriebsartwechsel oder Sammelabschaltung. Bei nicht verfügbaren Daten, fehlenden Grenzen, ausgeschalteten Geräten und Bereichs-Sollwerten ist die Einstellung gesperrt.
+- Raum antippen: separate, große Ist- und Solltemperaturfelder sowie große, grafisch gezeichnete Plus/Minus-Symbole. Jeder Tastendruck sendet nur `climate.set_temperature`, in den Grenzen des Geräts; die Bestätigung von HA abwarten. Fehlende Schrittweite: 0,5 Grad. Keine Betriebsartwechsel oder Sammelabschaltung. Bei nicht verfügbaren Daten, fehlenden Grenzen, ausgeschalteten Geräten und Bereichs-Sollwerten ist die Einstellung gesperrt.
 - Neue Berechtigung: `climate.set_temperature`.

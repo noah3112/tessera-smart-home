@@ -1,3 +1,8 @@
+## 0.2.1
+- Heizungsübersicht: nebeneinander angeordnete Ist- und Sollwerte mit mehr Innenabstand.
+- Raumregelung: große Temperaturfelder, besser genutzte Fläche und gezeichnete Plus-/Minus-Symbole statt Schriftzeichen.
+- Unveränderte Temperaturbefehle und Beleuchtungssteuerung.
+
 ## 0.2.0
 - Neue Heizungskachel mit bis zu zwölf climate-Entitäten und optionalen Raumnamen, live Heizaktivität, Ist- und Sollwert.
 - Zweispaltige Raumauswahl und separate Temperaturregelung mit Plus/Minus, HA-Grenzen und bestätigtem Sollwert.
