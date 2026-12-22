@@ -1,3 +1,8 @@
+## 0.2.0
+- Neue Heizungskachel mit bis zu zwölf climate-Entitäten und optionalen Raumnamen, live Heizaktivität, Ist- und Sollwert.
+- Zweispaltige Raumauswahl und separate Temperaturregelung mit Plus/Minus, HA-Grenzen und bestätigtem Sollwert.
+- Beleuchtungsfunktion und Einstellungen unverändert.
+
 ## 0.1.5
 - Sammelabschaltung pro Beleuchtungskachel: 1,5 Sekunden halten und loslassen. Kurzes Tippen bleibt unverändert.
 - Keine Einschaltbefehle; nur als AN gemeldete konfigurierte Entitäten. Status folgt HA. Wischen bricht ab.

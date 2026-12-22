@@ -1,5 +1,5 @@
 id: smart_home_panel
-version: 0.1.5
+version: 0.2.0
 api: "0.26"
 icon: lightbulb
 maintainer: noah3112
@@ -9,9 +9,9 @@ topics: [home]
 requires:
   esphome: 2026.6.2
 boards: any
-flash_kb: 36
+flash_kb: 50
 permissions:
-  home_assistant_actions: [light.turn_on, light.turn_off, switch.turn_on, switch.turn_off]
+  home_assistant_actions: [light.turn_on, light.turn_off, switch.turn_on, switch.turn_off, climate.set_temperature]
 tiles:
   - id: lighting
     name: lighting
@@ -44,5 +44,37 @@ tiles:
       - { id: name11, kind: text, label: name11, group: labels }
       - { id: light12, kind: entity, domains: [light, switch], label: light12 }
       - { id: name12, kind: text, label: name12, group: labels }
+  - id: heating
+    name: heating
+    icon: thermometer
+    sizes: { min: 1x1, max: 3x3 }
+    memory: 4800
+    example: heating_example
+    options:
+      - { id: climate1, kind: entity, domains: [climate], attributes: [current_temperature, temperature, hvac_action, min_temp, max_temp, target_temp_step, supported_features], label: climate1 }
+      - { id: room1, kind: text, label: room1, group: labels }
+      - { id: climate2, kind: entity, domains: [climate], attributes: [current_temperature, temperature, hvac_action, min_temp, max_temp, target_temp_step, supported_features], label: climate2 }
+      - { id: room2, kind: text, label: room2, group: labels }
+      - { id: climate3, kind: entity, domains: [climate], attributes: [current_temperature, temperature, hvac_action, min_temp, max_temp, target_temp_step, supported_features], label: climate3 }
+      - { id: room3, kind: text, label: room3, group: labels }
+      - { id: climate4, kind: entity, domains: [climate], attributes: [current_temperature, temperature, hvac_action, min_temp, max_temp, target_temp_step, supported_features], label: climate4 }
+      - { id: room4, kind: text, label: room4, group: labels }
+      - { id: climate5, kind: entity, domains: [climate], attributes: [current_temperature, temperature, hvac_action, min_temp, max_temp, target_temp_step, supported_features], label: climate5 }
+      - { id: room5, kind: text, label: room5, group: labels }
+      - { id: climate6, kind: entity, domains: [climate], attributes: [current_temperature, temperature, hvac_action, min_temp, max_temp, target_temp_step, supported_features], label: climate6 }
+      - { id: room6, kind: text, label: room6, group: labels }
+      - { id: climate7, kind: entity, domains: [climate], attributes: [current_temperature, temperature, hvac_action, min_temp, max_temp, target_temp_step, supported_features], label: climate7 }
+      - { id: room7, kind: text, label: room7, group: labels }
+      - { id: climate8, kind: entity, domains: [climate], attributes: [current_temperature, temperature, hvac_action, min_temp, max_temp, target_temp_step, supported_features], label: climate8 }
+      - { id: room8, kind: text, label: room8, group: labels }
+      - { id: climate9, kind: entity, domains: [climate], attributes: [current_temperature, temperature, hvac_action, min_temp, max_temp, target_temp_step, supported_features], label: climate9 }
+      - { id: room9, kind: text, label: room9, group: labels }
+      - { id: climate10, kind: entity, domains: [climate], attributes: [current_temperature, temperature, hvac_action, min_temp, max_temp, target_temp_step, supported_features], label: climate10 }
+      - { id: room10, kind: text, label: room10, group: labels }
+      - { id: climate11, kind: entity, domains: [climate], attributes: [current_temperature, temperature, hvac_action, min_temp, max_temp, target_temp_step, supported_features], label: climate11 }
+      - { id: room11, kind: text, label: room11, group: labels }
+      - { id: climate12, kind: entity, domains: [climate], attributes: [current_temperature, temperature, hvac_action, min_temp, max_temp, target_temp_step, supported_features], label: climate12 }
+      - { id: room12, kind: text, label: room12, group: labels }
 cards:
   - { id: lights, name: lighting, wide: true }
+  - { id: heating_rooms, name: heating, wide: true }

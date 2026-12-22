@@ -6,6 +6,8 @@
 #include <string>
 #include <utility>
 #include <memory>
+#include <cmath>
+#include <cstdio>
 
 namespace esphome::smart_home_panel {
 namespace ui = tessera::ui;
@@ -436,10 +438,303 @@ class LightsCard : public tessera::Card {
   SmartHomePanel*plugin;Selection selection;std::array<Cell,MAX_VISIBLE> cells;
   Nav prev,next;lv_obj_t *heading{},*pageLabel{};int w=0,h=0,page=0,pages=1;
 };
+// Heating views, separate from the lighting logic.
+// Shares the existing Tessera palette and geometry helpers, not lighting state.
+constexpr int MAX_THERMOSTATS=12;
+constexpr uint32_t THERMOMETER=0xF050F, FLAME=0xF0238;
+enum class HeatState { UNKNOWN, OFF, IDLE, HEATING, OTHER };
+struct Thermostat {
+  std::string option,entity,alias,name,mode;
+  HeatState state=HeatState::UNKNOWN;
+  float current=NAN,target=NAN,min=NAN,max=NAN,step=NAN;
+  int features=-1;
+  bool pending=false;
+  float requested=NAN;
+  uint32_t sent=0;
+  std::string error;
+  bool adjustable() const {
+    return !mode.empty() && mode!="unknown" && mode!="unavailable" && mode!="off" && mode!="heat_cool" &&
+      (features<0 || (features&1)) && std::isfinite(target) &&
+      std::isfinite(min) && std::isfinite(max) && min<max &&
+      target>=min && target<=max && std::isfinite(step) && step>0 && step<=max-min;
+  }
+};
+struct HeatingSelection { std::array<Thermostat,MAX_THERMOSTATS> rooms{};int count=0; };
+struct HeatingShared { HeatingSelection selected; };
+static bool same_number(float a,float b){return a==b || (std::isnan(a)&&std::isnan(b));}
+static bool change_number(float &a,float b){bool changed=!same_number(a,b);a=b;return changed;}
+static std::string temperature(float f){
+  if(!std::isfinite(f))return "–";
+  char out[24];
+  const bool two=std::fabs(f*10-std::round(f*10))>0.001f;
+  snprintf(out,sizeof(out),two?"%.2f°":"%.1f°",static_cast<double>(f));
+  return out;
+}
+static bool update_heating(HeatingSelection &s,JsonObjectConst data) {
+  bool changed=false;
+  for(int i=0;i<s.count;i++){
+    auto &r=s.rooms[i];
+    auto e=data["entities"][r.option.c_str()].as<JsonObjectConst>();
+    auto a=e["attributes"].as<JsonObjectConst>();
+    std::string mode=e["state"]|"",action=a["hvac_action"]|"";
+    bool available=!mode.empty()&&mode!="unknown"&&mode!="unavailable";
+    HeatState state=!available?HeatState::UNKNOWN:
+      (action=="heating"?HeatState::HEATING:mode=="off"||action=="off"?HeatState::OFF:
+       action=="idle"?HeatState::IDLE:action.empty()||action=="unknown"||action=="unavailable"?HeatState::UNKNOWN:HeatState::OTHER);
+    std::string name=r.alias.empty()?(e["name"]|""):r.alias;
+    if(name.empty())name=fallback_name(r.entity);
+    changed|=r.name!=name||r.state!=state||r.mode!=mode;
+    r.name=name;r.state=state;r.mode=mode;
+    changed|=change_number(r.current,available?(a["current_temperature"]|NAN):NAN);
+    changed|=change_number(r.target,available?(a["temperature"]|NAN):NAN);
+    changed|=change_number(r.min,a["min_temp"]|NAN);
+    changed|=change_number(r.max,a["max_temp"]|NAN);
+    // HA climate entities without an explicit step use a half-degree UI step.
+    changed|=change_number(r.step,a["target_temp_step"]|0.5f);
+    int features=a["supported_features"]|-1;
+    changed|=features!=r.features;r.features=features;
+    if(r.pending && (!available || (std::isfinite(r.target)&&std::fabs(r.target-r.requested)<0.011f))){
+      r.pending=false;changed=true;
+      if(!available)r.error="";
+    }
+    if(!r.error.empty() && std::isfinite(r.target)&&std::fabs(r.target-r.requested)<0.011f){
+      r.error.clear();changed=true;
+    }
+  }
+  return changed;
+}
+static int heating_count(const HeatingSelection&s,HeatState state){
+  int n=0;for(int i=0;i<s.count;i++)n+=s.rooms[i].state==state;return n;
+}
+static std::string heat_summary(SmartHomePanel*p,const HeatingSelection&s){
+  if(!s.count)return tr(p,"select");
+  int active=heating_count(s,HeatState::HEATING),unknown=heating_count(s,HeatState::UNKNOWN);
+  return std::to_string(active)+"/"+std::to_string(s.count)+" "+tr(p,"heating_active")+(unknown?" · ?"+std::to_string(unknown):"");
+}
+static std::string heat_state_text(SmartHomePanel*p,const Thermostat&r){
+  switch(r.state){
+    case HeatState::HEATING:return tr(p,"heating_active");
+    case HeatState::IDLE:return tr(p,"idle");
+    case HeatState::OFF:return tr(p,"off");
+    case HeatState::OTHER:return tr(p,"other_mode");
+    default:return tr(p,"heat_unknown");
+  }
+}
+static Tone heat_tone(HeatState s){
+  return s==HeatState::HEATING?Tone::BUSY:s==HeatState::UNKNOWN?Tone::ALERT:Tone::NORMAL;
+}
+static void heat_icon(lv_obj_t*icon,bool heating,int x,int y,int w,int h){
+  write(icon,ui::icon(heating?FLAME:THERMOMETER),Font::ICON,x,y,w,h,heating?Tone::BUSY:Tone::NORMAL);
+}
+class HeatingTile:public tessera::Tile{
+ public:
+  HeatingTile(SmartHomePanel*p,HeatingShared*s):plugin(p),shared(s){}
+  void create(const tessera::TileContext&c)override{
+    w=c.width;h=c.height;tile=c.tile;name=c.name;
+    if(name.empty())name=tr(plugin,"heating");
+    for(int i=1;i<=MAX_THERMOSTATS;i++){
+      std::string option="climate"+std::to_string(i),key="room"+std::to_string(i);
+      std::string id=c.options[option.c_str()]|"";
+      if(id.compare(0,8,"climate.")!=0)continue;
+      bool duplicate=false;for(int j=0;j<selection.count;j++)duplicate|=selection.rooms[j].entity==id;
+      if(duplicate)continue;
+      auto&r=selection.rooms[selection.count++];
+      r.option=option;r.entity=id;r.alias=c.options[key.c_str()]|"";
+      r.name=r.alias.empty()?fallback_name(id):r.alias;
+    }
+    title=label(c.parent,Font::TITLE,false);disc=ui::block(c.parent,theme::TRACK);icon=label(disc,Font::ICON);
+    value=label(c.parent,Font::BODY,false);draw();
+  }
+  void on_state(JsonObjectConst d)override{if(update_heating(selection,d))draw();}
+  void on_theme()override{draw();}
+  void on_tap()override{
+    shared->selected=selection;
+    tessera::open_card(plugin->plugin_id(),"heating_rooms","",tile,name.c_str());
+  }
+ private:
+  void draw(){
+    bool active=heating_count(selection,HeatState::HEATING)>0;
+    bool unknown=heating_count(selection,HeatState::UNKNOWN)>0;
+    ui::set_card_color(CardColor::MINT);
+    int p=std::max(2,ui::px(4)),g=std::max(2,ui::px(3)),b=ui::line_height(Font::BODY);
+    int ih=ui::line_height(Font::ICON),iw=ui::text_width(ui::icon(THERMOMETER),Font::ICON),ds=std::max(ih,iw);
+    bool show=ds<=h && w-2*p-ds-g>=ui::text_width(name,Font::BODY);
+    int left=p+(show?ds+g:0),tw=std::max(1,w-left-p);
+    Font tf=fit(name,Font::TITLE,tw);int th=ui::line_height(tf);
+    if(th+b+g>h){tf=Font::BODY;th=b;}
+    bool second=th+b+g<=h;
+    int y=std::max(0,(h-th-(second?b+g:0))/2);
+    visible(disc,show);
+    if(show){
+      position(disc,p,(h-ds)/2,ds,ds);lv_obj_set_style_radius(disc,ds/2,0);
+      lv_obj_set_style_bg_color(disc,bulb_disc(active,false,ui::tone_color(Tone::BUSY,theme::INK)),0);
+      heat_icon(icon,active,0,(ds-ih)/2,ds,ih);
+    }
+    write(title,name,tf,left,y,tw,th);visible(value,second);
+    if(second)write(value,heat_summary(plugin,selection),Font::BODY,left,y+th+g,tw,b,unknown?Tone::ALERT:active?Tone::BUSY:Tone::NORMAL);
+  }
+  SmartHomePanel*plugin;HeatingShared*shared;HeatingSelection selection;std::string name;
+  int w=0,h=0,tile=-1;lv_obj_t*title{},*disc{},*icon{},*value{};
+};
+struct RoomCell{
+  lv_obj_t *bg{},*icon{},*name{},*actual{},*target{};
+  Rect hit{};int index=-1;
+  void make(lv_obj_t*p){
+    bg=ui::block(p,theme::TRACK);icon=label(bg,Font::ICON);
+    name=label(bg,Font::BODY,false);actual=label(bg,Font::TITLE,false);target=label(bg,Font::BODY,false);
+  }
+};
+class HeatingCard:public tessera::Card{
+ public:
+  HeatingCard(SmartHomePanel*p,HeatingSelection s):plugin(p),selection(std::move(s)){}
+  void open(const tessera::CardContext&c)override{
+    w=c.width;h=c.height;heading=label(c.parent,Font::BODY);
+    for(auto &cell:cells)cell.make(c.parent);
+    prev.make(c.parent);next.make(c.parent);pageLabel=label(c.parent,Font::BODY);
+    detail=ui::block(c.parent,theme::PAGE);
+    room=label(detail,Font::TITLE);status=label(detail,Font::BODY);actual=label(detail,Font::TITLE);
+    targetLabel=label(detail,Font::BODY);target=label(detail,Font::VALUE);message=label(detail,Font::BODY);
+    minus.make(detail);plus.make(detail);
+    draw();
+  }
+  void on_state(JsonObjectConst d)override{if(update_heating(selection,d))draw();}
+  void on_theme()override{draw();}
+  void on_tick(uint32_t)override{
+    bool changed=false;for(int i=0;i<selection.count;i++){
+      auto&r=selection.rooms[i];
+      if(r.pending&&esphome::millis()-r.sent>=8000){r.pending=false;r.error=tr(plugin,"timeout");changed=true;}
+    }
+    if(changed)draw();
+  }
+  bool on_back()override{
+    if(selected>=0){selected=-1;draw();return true;}
+    if(page>0){page=0;draw();return true;}
+    return false;
+  }
+  void on_tap()override{
+    auto pt=tessera::tap_point();if(pt.x<0||pt.y<0)return;
+    if(selected>=0){
+      int delta=minus.hit.contains(pt.x,pt.y)?-1:plus.hit.contains(pt.x,pt.y)?1:0;
+      if(delta)adjust(delta);return;
+    }
+    if(page>0&&prev.hit.contains(pt.x,pt.y)){page--;draw();return;}
+    if(page+1<pages&&next.hit.contains(pt.x,pt.y)){page++;draw();return;}
+    for(auto &c:cells)if(c.index>=0&&c.hit.contains(pt.x,pt.y)){selected=c.index;draw();return;}
+  }
+ private:
+  float next_target(const Thermostat&r,int direction)const{
+    if(!r.adjustable())return NAN;
+    float n=std::clamp(r.target+direction*r.step,r.min,r.max);
+    return std::clamp(std::round(n*100)/100,r.min,r.max);
+  }
+  void adjust(int direction){
+    auto&r=selection.rooms[selected];
+    float n=next_target(r,direction);
+    if(r.pending||!std::isfinite(n)||std::fabs(n-r.target)<0.001f)return;
+    JsonDocument fields;fields["temperature"]=n;
+    r.requested=n;r.error.clear();
+    if(tessera::action("climate.set_temperature",r.entity.c_str(),fields)){
+      r.pending=true;r.sent=esphome::millis();
+    }else r.error=tr(plugin,"failed");
+    draw();
+  }
+  void nav(Nav&n,Rect r,const std::string&s,bool enabled,CardColor color=CardColor::GRAY){
+    n.hit=enabled?r:Rect{};position(n.bg,r.x,r.y,r.w,r.h);
+    lv_obj_set_style_radius(n.bg,std::max(1,std::min(r.h/3,ui::px(18))),0);
+    lv_obj_set_style_bg_color(n.bg,enabled?ui::card_color(color):ui::color(theme::TRACK),0);
+    Font f=(s=="+"||s=="−")?Font::TITLE:Font::BODY;
+    int b=ui::line_height(f);write(n.text,s,f,0,std::max(0,(r.h-b)/2),r.w,b,Tone::NORMAL);
+    if(!enabled)ui::set_color(n.text,theme::MUTED);
+  }
+  void draw_cell(RoomCell&c,int index,Rect r,bool green){
+    auto&t=selection.rooms[index];c.hit=r;c.index=index;visible(c.bg,true);
+    position(c.bg,r.x,r.y,r.w,r.h);
+    lv_obj_set_style_radius(c.bg,std::min(r.h/3,std::max(1,ui::px(18))),0);
+    lv_obj_set_style_bg_color(c.bg,ui::card_color(green?CardColor::GREEN:CardColor::MINT),0);
+    int p=std::max(2,ui::px(4)),g=std::max(1,ui::px(2)),b=ui::line_height(Font::BODY),th=ui::line_height(Font::TITLE);
+    int ih=ui::line_height(Font::ICON),iw=ui::text_width(ui::icon(THERMOMETER),Font::ICON),ds=std::max(ih,iw);
+    bool show=ds<=r.w/3&&ds<=r.h;
+    int namew=std::max(1,r.w-2*p-(show?ds+g:0));
+    int row=std::max(b,show?ih:0),stack=row+th+b+2*g;
+    int y=std::max(0,(r.h-stack)/2);
+    visible(c.icon,show);
+    if(show)heat_icon(c.icon,t.state==HeatState::HEATING,p,y,ds,ih);
+    write(c.name,t.name,Font::BODY,p+(show?ds+g:0),y+(row-b)/2,namew,b);
+    int inner=std::max(1,r.w-2*p);
+    write(c.actual,temperature(t.current),Font::TITLE,p,y+row+g,inner,th,heat_tone(t.state));
+    std::string lower=tr(plugin,"target_short")+" "+temperature(t.target);
+    if(t.pending)lower+=" …";else if(!t.error.empty())lower+=" !";else if(t.state==HeatState::UNKNOWN)lower+=" ?";
+    write(c.target,lower,Font::BODY,p,y+row+th+2*g,inner,b,t.error.empty()?Tone::NORMAL:Tone::ALERT);
+  }
+  void draw_detail(){
+    auto&r=selection.rooms[selected];visible(detail,true);position(detail,0,0,w,h);
+    int g=std::max(2,ui::px(5)),b=ui::line_height(Font::BODY),th=ui::line_height(Font::TITLE);
+    Font value_font=Font::VALUE;
+    int big=ui::line_height(value_font),buttonh=std::max(ui::mm(10),th+2*g);
+    int total=th+b+th+b+big+buttonh+b+6*g;
+    // Keep controls inside the card even on a short screen.
+    if(total>h){value_font=Font::TITLE;big=th;buttonh=std::max(ui::mm(8),th+2);total=th+b+th+b+big+buttonh+b+6*g;}
+    if(total>h){g=std::max(1,(h-th-b-th-b-big-buttonh-b)/6);total=th+b+th+b+big+buttonh+b+6*g;}
+    int y=std::max(0,(h-total)/2);
+    write(room,r.name,Font::TITLE,g,y,w-2*g,th);y+=th+g;
+    write(status,heat_state_text(plugin,r),Font::BODY,g,y,w-2*g,b,heat_tone(r.state));y+=b+g;
+    write(actual,tr(plugin,"current_short")+" "+temperature(r.current),Font::TITLE,g,y,w-2*g,th);y+=th+g;
+    write(targetLabel,tr(plugin,"target_short"),Font::BODY,g,y,w-2*g,b);y+=b;
+    std::string value=temperature(r.target);
+    if(r.pending)value+=" → "+temperature(r.requested);
+    Font vf=ui::text_width(value,value_font)<=w-2*g?value_font:Font::TITLE;
+    write(target,value,vf,g,y,w-2*g,big,r.pending?Tone::ACCENT:Tone::NORMAL);y+=big+g;
+    int bw=(w-3*g)/2;
+    bool enable=r.adjustable()&&!r.pending;
+    nav(minus,{g,y,bw,buttonh},"−",enable&&next_target(r,-1)<r.target-0.001f,CardColor::GREEN);
+    nav(plus,{w-g-bw,y,bw,buttonh},"+",enable&&next_target(r,1)>r.target+0.001f,CardColor::MINT);y+=buttonh+g;
+    std::string msg=r.pending?tr(plugin,"waiting"):!r.error.empty()?r.error:!r.adjustable()?tr(plugin,"no_adjust"):"";
+    write(message,msg,Font::BODY,g,y,w-2*g,b,!r.error.empty()?Tone::ALERT:Tone::NORMAL);
+  }
+  void draw(){
+    bool in_detail=selected>=0;
+    visible(heading,!in_detail);visible(detail,in_detail);
+    if(in_detail){
+      for(auto&c:cells)visible(c.bg,false);
+      visible(prev.bg,false);visible(next.bg,false);visible(pageLabel,false);draw_detail();return;
+    }
+    int g=std::max(2,ui::px(4)),b=ui::line_height(Font::BODY),th=ui::line_height(Font::TITLE),ih=ui::line_height(Font::ICON);
+    int min_h=std::max(ui::mm(12),std::max(b,ih)+th+b+2*ui::px(2)+2*ui::px(4));
+    int navh=std::max(ui::mm(8),b+g),area=std::max(1,h-b-g);
+    int cols=w>=ui::mm(43)?2:1;
+    auto rows_for=[&](int a){return std::max(1,std::min(MAX_THERMOSTATS/cols,(a+g)/(min_h+g)));};
+    int rows=rows_for(area),capacity=cols*rows;bool paginated=selection.count>capacity;
+    if(paginated){area=std::max(1,area-navh-g);rows=rows_for(area);capacity=cols*rows;}
+    pages=std::max(1,(selection.count+capacity-1)/capacity);page=std::min(page,pages-1);
+    write(heading,heat_summary(plugin,selection),Font::BODY,0,0,w,b,heating_count(selection,HeatState::UNKNOWN)?Tone::ALERT:Tone::NORMAL);
+    int start=page*capacity,n=std::max(0,std::min(capacity,selection.count-start));
+    int used_rows=std::max(1,(std::min(capacity,selection.count)+cols-1)/cols);
+    int cellh=std::max(1,std::min(min_h+ui::px(8),(area-(used_rows-1)*g)/used_rows));
+    for(int i=0;i<MAX_THERMOSTATS;i++){
+      auto&c=cells[i];if(i>=n){c.index=-1;c.hit={};visible(c.bg,false);continue;}
+      int row=i/cols,col=i%cols,cw=(w-(cols-1)*g)/cols,left=col*(cw+g);
+      draw_cell(c,start+i,{left,b+g+row*(cellh+g),col==cols-1?w-left:cw,cellh},((start/cols+row+col)%2)==0);
+    }
+    visible(prev.bg,paginated);visible(next.bg,paginated);visible(pageLabel,paginated);
+    if(paginated){
+      int nw=(w-2*g)/3,y=h-navh;
+      nav(prev,{0,y,nw,navh},tr(plugin,"prev"),page>0);
+      nav(next,{w-nw,y,nw,navh},tr(plugin,"next"),page+1<pages);
+      write(pageLabel,std::to_string(page+1)+" / "+std::to_string(pages),Font::BODY,nw+g,y+(navh-b)/2,w-2*nw-2*g,b);
+    }else{prev.hit={};next.hit={};}
+  }
+  SmartHomePanel*plugin;HeatingSelection selection;std::array<RoomCell,MAX_THERMOSTATS>cells;
+  Nav prev,next,minus,plus;lv_obj_t *heading{},*pageLabel{},*detail{},*room{},*status{},*actual{},*targetLabel{},*target{},*message{};
+  int w=0,h=0,page=0,pages=1,selected=-1;
+};
+
 void SmartHomePanel::setup(){
   // One shared selection per plugin instance, used only while opening a card.
   auto shared=std::make_shared<Shared>();
   add_tile("lighting",[this,shared](){return new LightingTile(this,shared.get());});
   add_card("lights",[this,shared](){return new LightsCard(this,shared->selected);},true);
+  auto heating=std::make_shared<HeatingShared>();
+  add_tile("heating",[this,heating](){return new HeatingTile(this,heating.get());});
+  add_card("heating_rooms",[this,heating](){return new HeatingCard(this,heating->selected);},true);
 }
 }
