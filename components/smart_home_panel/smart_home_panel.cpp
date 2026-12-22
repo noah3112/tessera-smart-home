@@ -1,4 +1,6 @@
 #include "smart_home_panel.h"
+#include "esphome/components/smart_display/screen_input.h"
+#include "esphome/core/hal.h"
 #include <algorithm>
 #include <array>
 #include <string>
@@ -137,6 +139,10 @@ struct Shared { Selection selected; };
 class LightingTile : public tessera::Tile {
  public:
   LightingTile(SmartHomePanel*p,Shared *shared):plugin(p),shared(shared){}
+  ~LightingTile() override {
+    if(touch_root && lv_obj_is_valid(touch_root))
+      lv_obj_remove_event_cb_with_user_data(touch_root,touch_event,this);
+  }
   void create(const tessera::TileContext&c) override {
     w=c.width;h=c.height;tile=c.tile;name=c.name;
     if(name.empty()) name=tr(plugin,"lighting");
@@ -154,14 +160,77 @@ class LightingTile : public tessera::Tile {
     title=label(c.parent,Font::TITLE,false);disc=ui::block(c.parent,theme::TRACK);icon=label(disc,Font::ICON);
     value=label(c.parent,Font::BODY,false);outline.make(disc);
     draw();
+    // Tessera 0.x exposes only short taps to plugin tiles. Listen on the
+    // existing native tile, without replacing its normal touch handler.
+    auto *root=lv_obj_get_parent(c.parent);
+    if(root && lv_obj_has_flag(root,LV_OBJ_FLAG_CLICKABLE)) {
+      touch_root=root;
+      drift=std::max(4,ui::mm(2));
+      lv_obj_add_event_cb(root,touch_event,LV_EVENT_ALL,this);
+    }
   }
   void on_state(JsonObjectConst d) override { if(update(selection,d)) draw(); }
+  void on_tick(uint32_t) override {
+    bool changed=hold_dirty;hold_dirty=false;
+    for(int i=0;i<selection.count;i++){
+      auto&l=selection.lights[i];
+      if(l.pending && --l.pending==0){l.error=tr(plugin,"timeout");changed=true;}
+    }
+    if(changed)draw();
+  }
   void on_theme() override { draw(); }
   void on_tap() override {
     shared->selected=selection;
     tessera::open_card(plugin->plugin_id(),"lights","",tile,name.c_str());
   }
  private:
+  static constexpr uint32_t HOLD_MS=1500;
+  static void touch_event(lv_event_t *e) {
+    auto *self=static_cast<LightingTile*>(lv_event_get_user_data(e));
+    if(!self || lv_event_get_target(e)!=self->touch_root) return;
+    const auto code=lv_event_get_code(e);
+    if(code==LV_EVENT_DELETE){self->touch_root=nullptr;self->pressed=false;return;}
+    if(code==LV_EVENT_PRESS_LOST || code==LV_EVENT_GESTURE || code==LV_EVENT_SCROLL_BEGIN){
+      self->pressed=false;return;
+    }
+    if(code!=LV_EVENT_PRESSED && code!=LV_EVENT_PRESSING &&
+       code!=LV_EVENT_LONG_PRESSED && code!=LV_EVENT_RELEASED) return;
+    auto *input=lv_indev_active();
+    if(!input || lv_indev_get_type(input)!=LV_INDEV_TYPE_POINTER){self->pressed=false;return;}
+    lv_point_t at;
+    lv_indev_get_point(input,&at);
+    const bool inside=lv_obj_hit_test(self->touch_root,&at);
+    const uint32_t now=esphome::millis();
+    if(code==LV_EVENT_PRESSED){
+      self->pressed=inside;self->long_seen=false;
+      self->started=now;self->anchor=at;return;
+    }
+    if(!self->pressed)return;
+    const int dx=at.x-self->anchor.x,dy=at.y-self->anchor.y;
+    if(!inside || dx*dx+dy*dy>self->drift*self->drift ||
+       screen_input::touch_guard.distance()>self->drift){
+      self->pressed=false;return;
+    }
+    if(code==LV_EVENT_LONG_PRESSED){self->long_seen=true;return;}
+    if(code!=LV_EVENT_RELEASED)return;
+    self->pressed=false;
+    // The native guard also rejects consumed contacts (swipes/layout
+    // changes) and bounce. Never send while a finger is still down.
+    if(!self->long_seen || now-self->started<HOLD_MS ||
+       !screen_input::touch_guard.accept(now,500000+self->tile))return;
+    self->all_off();
+  }
+  void all_off(){
+    for(int i=0;i<selection.count;i++){
+      auto &l=selection.lights[i];
+      if(l.state!=State::ON || l.pending)continue;
+      l.desired=State::OFF;l.error.clear();
+      if(tessera::action(l.entity.compare(0,6,"light.")==0?"light.turn_off":"switch.turn_off",l.entity.c_str()))
+        l.pending=6;
+      else l.error=tr(plugin,"failed");
+      hold_dirty=true;
+    }
+  }
   void draw(){
     const int on=count_state(selection,State::ON), unknown=count_state(selection,State::UNKNOWN);
     const bool lit=on>0,problem=!lit&&unknown>0;
@@ -173,6 +242,13 @@ class LightingTile : public tessera::Tile {
     const int iconw=std::max(ih,iw),width=std::max(1,w-2*p);
     std::string count=summary(plugin,selection);
     std::string status=tr(plugin,lit?"on":problem?"unknown":"off");
+    bool pending=false,failed=false;
+    for(int i=0;i<selection.count;i++){
+      pending|=selection.lights[i].pending>0;
+      failed|=!selection.lights[i].error.empty();
+    }
+    if(pending)status="…";
+    else if(failed)status="! "+status;
     std::string text=selection.count?status+" · "+count:count;
     // A compact tile uses the same horizontal composition as the light detail cards.
     bool has_icon=ih<=h && width-iconw-g>=ui::text_width(name,Font::BODY);
@@ -195,14 +271,19 @@ class LightingTile : public tessera::Tile {
       }else outline.draw(0,0,iconw,iconw,hue);
     }
     if(selection.count&&ui::text_width(text,Font::BODY)>tw){
-      text=(problem?"?":status)+" "+std::to_string(on)+"/"+std::to_string(selection.count);
+      text=(problem&&!pending&&!failed?"?":status)+" "+std::to_string(on)+"/"+std::to_string(selection.count);
     }
     write(title,name,tf,left,y,tw,th);
     visible(value,has_value);
-    if(has_value)write(value,text,Font::BODY,left,y+th+g,tw,b,tone);
+    if(has_value)write(value,text,Font::BODY,left,y+th+g,tw,b,failed?Tone::ALERT:pending?Tone::ACCENT:tone);
   }
   SmartHomePanel*plugin;Shared *shared;Selection selection;std::string name;
   int w=0,h=0,tile=-1;lv_obj_t *title{},*disc{},*icon{},*value{};BulbOutline outline;
+  lv_obj_t *touch_root{};
+  lv_point_t anchor{};
+  uint32_t started=0;
+  int drift=4;
+  bool pressed=false,long_seen=false,hold_dirty=false;
 };
 
 struct Rect {

@@ -1,5 +1,5 @@
 id: smart_home_panel
-version: 0.1.4
+version: 0.1.5
 api: "0.26"
 icon: lightbulb
 maintainer: noah3112
@@ -17,7 +17,7 @@ tiles:
     name: lighting
     icon: lightbulb
     sizes: { min: 1x1, max: 3x3 }
-    memory: 3800
+    memory: 4000
     example: example
     options:
       - { id: light1, kind: entity, domains: [light, switch], label: light1 }

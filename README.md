@@ -1,6 +1,6 @@
 # Tessera Smart Home Panel
 
-Version 0.1.4 – kompakte Beleuchtungssteuerung.
+Version 0.1.5 – kompakte Beleuchtungssteuerung.
 
 Eine Kachel pro Raum, Bereich oder Etage. Mehrere Kacheln desselben Typs können unabhängig konfiguriert werden.
 
@@ -13,6 +13,6 @@ Eine Kachel pro Raum, Bereich oder Etage. Mehrere Kacheln desselben Typs können
 
 Gelbes gefülltes Symbol = AN, graues Kontursymbol = AUS; die Kachelfarben wechseln unabhängig vom Zustand zwischen Tessera-Grün und Mint/Petrol, „Nicht verfügbar“ = kein verlässlicher Zustand. Der Zustand ändert sich erst mit Rückmeldung aus Home Assistant. Während eines Schaltvorgangs zeigt die Karte „Warte auf HA“; bei ausbleibender Rückmeldung wird ein Fehler angezeigt. Doppelt eingetragene Entitäten werden nur einmal übernommen.
 
-Nur explizit ausgewählte Licht- und Schalterentitäten sind steuerbar. Keine Sammelabschaltung in dieser Beta. Keine Cloud-Dienste, keine Änderungen am 3D-Drucker-Plugin. Heizregler und weitere Kategorien sind für spätere Versionen vorgesehen.
+Nur explizit ausgewählte Licht- und Schalterentitäten sind steuerbar. Die Sammelabschaltung steht auf jeder Beleuchtungskachel zur Verfügung; die Einstellungen bleiben unverändert. Mindestens 1,5 Sekunden halten und loslassen: nur die aktuell als AN gemeldeten Entitäten dieser Kachel erhalten einen Ausschaltbefehl. Wegwischen bricht den Vorgang ab; der Zähler folgt der HA-Rückmeldung. „…“ signalisiert ausstehende Bestätigung, „!“ einen Fehler. Die Langdruck-Erkennung verwendet den nativen LVGL-Tile und Tessera-TouchGuard, nicht eine offizielle Plugin-Hold-API. Daher auf dem realen Display testen. Keine Cloud-Dienste, keine Änderungen am 3D-Drucker-Plugin. Heizregler und weitere Kategorien sind für spätere Versionen vorgesehen.
 
 API 0.26, ESPHome ab 2026.6.2. Die Installation und auf dem realen Display verfügbare Fläche müssen im praktischen Test bestätigt werden.

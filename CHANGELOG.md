@@ -1,3 +1,7 @@
+## 0.1.5
+- Sammelabschaltung pro Beleuchtungskachel: 1,5 Sekunden halten und loslassen. Kurzes Tippen bleibt unverändert.
+- Keine Einschaltbefehle; nur als AN gemeldete konfigurierte Entitäten. Status folgt HA. Wischen bricht ab.
+
 ## 0.1.4
 - Weiche, runde Lampenkontur mit nativem LVGL-Kreisbogen statt polygonaler Linien.
 - Einheitliche Icon-Farben und Zustandsanzeige auf Haupt- und Unterseite. Hauptkachel zeigt AN/AUS zusätzlich zum Zähler; die Hintergrundfarbe bleibt konstant.
