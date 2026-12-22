@@ -1,3 +1,6 @@
+## 0.1.2
+- Lampensymbole im AUS-Zustand als ungefüllte Kontur; bei AN weiterhin gefüllt. Layout, Farben und Einstellungen unverändert.
+
 ## 0.1.1
 - Kompakte zweispaltige Beleuchtungsübersicht mit horizontalen Lampensymbolen, dezenten blauen und kräftigen gelben Zustandsfarben.
 - Mehr Schalter pro Seite; einheitliche Schalterhöhe und automatische Seitenaufteilung nur bei Bedarf.

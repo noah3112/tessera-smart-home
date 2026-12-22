@@ -35,6 +35,39 @@ static void position(lv_obj_t *o, int x, int y, int w, int h) {
 static void visible(lv_obj_t *o, bool on) {
   if(on) lv_obj_remove_flag(o,LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);
 }
+// A small vector contour: the outline glyph is not guaranteed in Tessera's
+// built-in icon font. Keep point arrays alive as long as LVGL uses them.
+struct BulbOutline {
+  lv_obj_t *body{},*foot{};
+  std::array<lv_point_precise_t,18> outline{};
+  std::array<lv_point_precise_t,2> base{};
+  void make(lv_obj_t *p) {
+    body=lv_line_create(p);foot=lv_line_create(p);
+    for(auto *o:{body,foot}){
+      lv_obj_remove_flag(o,LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_set_style_line_rounded(o,true,0);
+    }
+    show(false);
+  }
+  void show(bool on){visible(body,on);visible(foot,on);}
+  void draw(int x,int y,int w,int h,lv_color_t color) {
+    int side=std::max(1,std::min(w,h));
+    int left=x+(w-side)/2,top=y+(h-side)/2;
+    constexpr int xy[][2]={{8,18},{8,16},{5,13},{4,10},{4,7},{5,4},{8,2},{12,1},{16,2},{19,4},{20,7},{20,10},{19,13},{16,16},{16,18},{14,18},{10,18},{8,18}};
+    auto pt=[&](int a,int b){return lv_point_precise_t{(lv_value_precise_t)(a*side/24),(lv_value_precise_t)(b*side/24)};};
+    for(size_t i=0;i<outline.size();i++)outline[i]=pt(xy[i][0],xy[i][1]);
+    base[0]=pt(9,22);base[1]=pt(15,22);
+    lv_line_set_points(body,outline.data(),outline.size());
+    lv_line_set_points(foot,base.data(),base.size());
+    for(auto *o:{body,foot}){
+      lv_obj_set_pos(o,left,top);
+      lv_obj_set_size(o,side,side);
+      lv_obj_set_style_line_width(o,std::max(1,side/13),0);
+      lv_obj_set_style_line_color(o,color,0);
+    }
+    show(true);
+  }
+};
 static lv_obj_t *label(lv_obj_t *p, Font f, bool center=true) {
   auto *o=ui::label(p,f,theme::INK);
   lv_label_set_long_mode(o,LV_LABEL_LONG_DOT);
@@ -101,7 +134,7 @@ class LightingTile : public tessera::Tile {
       l.name=l.alias.empty()?fallback_name(id):l.alias;
     }
     title=label(c.parent,Font::TITLE,false);icon=label(c.parent,Font::ICON);
-    value=label(c.parent,Font::BODY,false);
+    value=label(c.parent,Font::BODY,false);outline.make(c.parent);
     draw();
   }
   void on_state(JsonObjectConst d) override { if(update(selection,d)) draw(); }
@@ -128,14 +161,16 @@ class LightingTile : public tessera::Tile {
     if(th+b+g>h) {tf=Font::BODY;th=b;}
     bool has_value=th+b+g<=h;
     int stack=th+(has_value?g+b:0),y=std::max(0,(h-stack)/2);
-    visible(icon,has_icon);
-    if(has_icon)write(icon,ui::icon(BULB),Font::ICON,p,std::max(0,(h-ih)/2),iconw,ih,tone);
+    visible(icon,has_icon&&on>0);
+    if(has_icon&&on>0)write(icon,ui::icon(BULB),Font::ICON,p,std::max(0,(h-ih)/2),iconw,ih,tone);
+    if(has_icon&&!on)outline.draw(p,std::max(0,(h-ih)/2),iconw,ih,ui::tone_color(tone,theme::INK));
+    else outline.show(false);
     write(title,name,tf,left,y,tw,th);
     visible(value,has_value);
     if(has_value)write(value,text,Font::BODY,left,y+th+g,tw,b,tone);
   }
   SmartHomePanel*plugin;Shared *shared;Selection selection;std::string name;
-  int w=0,h=0,tile=-1;lv_obj_t *title{},*icon{},*value{};
+  int w=0,h=0,tile=-1;lv_obj_t *title{},*icon{},*value{};BulbOutline outline;
 };
 
 struct Rect {
@@ -145,10 +180,11 @@ struct Rect {
 struct Cell {
   lv_obj_t *bg{},*disc{},*icon{},*name{},*status{};
   Rect hit;
+  BulbOutline outline;
   int index=-1;
   void make(lv_obj_t *p) {
     bg=ui::block(p,theme::TRACK); disc=ui::block(bg,theme::TRACK); icon=label(disc,Font::ICON);
-    name=label(bg,Font::BODY,false);status=label(bg,Font::BODY,false);
+    name=label(bg,Font::BODY,false);status=label(bg,Font::BODY,false);outline.make(disc);
     lv_obj_set_style_radius(bg,ui::px(9),0);
   }
 };
@@ -224,8 +260,14 @@ class LightsCard : public tessera::Card {
       position(c.disc,pad,(r.h-ds)/2,ds,ds);
       lv_obj_set_style_radius(c.disc,ds/2,0);
       lv_obj_set_style_bg_color(c.disc,lv_color_mix(hue,base,lit?100:problem?80:48),0);
-      write(c.icon,ui::icon(BULB),Font::ICON,0,std::max(0,(ds-ih)/2),ds,ih);
-      lv_obj_set_style_text_color(c.icon,hue,0);
+      visible(c.icon,lit);
+      if(lit){
+        write(c.icon,ui::icon(BULB),Font::ICON,0,std::max(0,(ds-ih)/2),ds,ih);
+        lv_obj_set_style_text_color(c.icon,hue,0);
+        c.outline.show(false);
+      }else{
+        c.outline.draw(0,std::max(0,(ds-ih)/2),ds,ih,hue);
+      }
     }
     write(c.name,l.name,Font::BODY,left,y,inner,b);
     write(c.status,state,Font::BODY,left,y+b+gap,inner,b,accent);
